@@ -97,11 +97,12 @@ const ELIG=-.6;
 const st={s:2,o:'old'};let tab='o',cur=null,wf='P',favs=[],use={},recent=[],AVG=0;
 const lsGet=(k,d)=>{try{const v=JSON.parse(localStorage.getItem(k)||'null');return v==null?d:v}catch(e){return d}};
 const lsSet=(k,v)=>{try{localStorage.setItem(k,JSON.stringify(v))}catch(e){}};
-favs=lsGet('fav',[]);use=lsGet('use',{});
+favs=lsGet('fav',[]);use=lsGet('use',{});let items=lsGet('items',[]),syncI=false,dirtyI=false;
 let syncF=false,syncU=false,dirtyF=false,dirtyU=false;
 const put=(p,b)=>{try{fetch('/api/'+p,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(b)}).catch(()=>{})}catch(e){}};
 const svF=()=>{lsSet('fav',favs);if(syncF)put('outfits',favs);else dirtyF=true};
 const svU=()=>{lsSet('use',use);calcAvg();if(syncU)put('usage',use);else dirtyU=true};
+const svI=()=>{lsSet('items',items);if(syncI)put('items',items);else dirtyI=true};
 function calcAvg(){AVG=D.reduce((t,x)=>t+((use[x.id]||[0])[0]),0)/D.length}calcAvg();
 async function load(){
  try{const r=await fetch('/api/outfits',{cache:'no-store'});if(r.ok){const d=await r.json();
@@ -112,6 +113,11 @@ async function load(){
   if(d.usage&&typeof d.usage=='object'){const s={...d.usage};
    for(const k in use){const a=use[k],b=s[k];if(!b||(dirtyU||!Object.keys(d.usage).length)&&(a[0]>b[0]||a[1]>b[1]))s[k]=b?[Math.max(a[0],b[0]),Math.max(a[1],b[1])]:a}
    const ch=JSON.stringify(s)!=JSON.stringify(d.usage);use=s;lsSet('use',use);calcAvg();syncU=true;if(ch)put('usage',use)}}}catch(e){}
+
+ try{const r=await fetch('/api/items',{cache:'no-store'});if(r.ok){const d=await r.json();
+  if(Array.isArray(d.items)){let s=d.items;
+   if(dirtyI||!s.length){const seen=new Set(s.map(i=>i.id));s=[...items.filter(i=>!seen.has(i.id)),...s]}
+   const ch=JSON.stringify(s)!=JSON.stringify(d.items);items=s;lsSet('items',items);syncI=true;if(ch)put('items',items)}}}catch(e){}
  R()}
 
 /* ---------- Utilidades ---------- */
@@ -217,6 +223,49 @@ let flash=-1;
 function ago(x){const u=use[x.id];if(!u||!u[0])return'Sin estrenar';const d=Math.floor((Date.now()-u[1])/DAY);
  return`×${u[0]} · ${d<1?'hoy':d==1?'ayer':d<14?'hace '+d+' d':'hace '+Math.round(d/7)+' sem'}`}
 
+
+/* ---------- Catálogo ---------- */
+const SEC=[
+ {k:'shirts',t:'Camisas',subs:['Camisas']},
+ {k:'tees',t:'Camisetas',subs:['Camisetas']},
+ {k:'polos',t:'Polos',subs:['Polos']},
+ {k:'bottoms',t:'Pantalones',subs:['Vaqueros','Chinos','Pantalones','Cargos']},
+ {k:'tops',t:'Abrigos, chaquetas y punto',subs:['Abrigos','Chaquetas','Sobrecamisas','Chalecos','Sudaderas','Jerséis']},
+ {k:'shoes',t:'Calzado',subs:['Zapatillas','Botas','Mocasines']},
+ {k:'acc',t:'Accesorios',subs:['Bufandas','Gorros','Gorras','Sombreros','Cinturones','Relojes','Anillos','Pulseras','Collares','Gafas']},
+ {k:'perf',t:'Perfumes',subs:['Perfumes']}
+];
+function place(x){const n=x.n,c=x.c;
+ if(c=='C')return['shirts','Camisas'];if(c=='T')return['tees','Camisetas'];if(c=='P')return['polos','Polos'];
+ if(c=='B')return['bottoms',/Cargo/.test(n)?'Cargos':/Vaquero/.test(n)?'Vaqueros':/Chino/.test(n)?'Chinos':'Pantalones'];
+ if(c=='Z')return['shoes',/Bota/.test(n)?'Botas':/Mocas/.test(n)?'Mocasines':'Zapatillas'];
+ if(c=='N')return['acc','Cinturones'];if(c=='F')return['acc','Bufandas'];if(c=='G')return['acc','Gorros'];
+ if(c=='S')return['tops','Sudaderas'];
+ if(/Chaleco/.test(n))return['tops','Chalecos'];
+ if(c=='J')return['tops','Jerséis'];
+ return['tops',/Sobrecamisa/.test(n)?'Sobrecamisas':/Plumífero/.test(n)?'Abrigos':'Chaquetas']}
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let catOpen={shirts:false},adding=null;
+function catItem(x){const mine=!!x.sec;
+ return`<div class="it"><div class="im">${x.img?`<img src="${x.img}" alt="">`:`<span class="ph">${esc((x.n||'?')[0].toUpperCase())}</span>`}</div><b>${esc(x.n)}</b>${mine?`<small><button class="lk" onclick="delItem('${esc(x.id)}')">Quitar</button></small>`:`<small>${ago(x)}</small>`}</div>`}
+const addForm=()=>`<div class="fm"><input id="an" type="text" maxlength="60" placeholder="Nombre (p. ej. Casio F-91W)"><label class="sb fl">Añadir foto (opcional)<input type="file" accept="image/*" hidden onchange="addPhoto(this)"></label><img id="ap" class="pv" alt="" hidden><div class="row" style="margin:0"><button class="pb" onclick="addSave()">Guardar</button><button class="sb" onclick="adding=null;R()">Cancelar</button></div></div>`;
+function catalog(){
+ const all=[...D.map(x=>({x,p:place(x)})),...items.map(i=>({x:i,p:[i.sec,i.sub]}))];
+ return`<h1>Catálogo <span>${all.length}</span></h1>`+SEC.map(s=>{const inS=all.filter(a=>a.p[0]==s.k);
+  return`<details class="cat" ${catOpen[s.k]?'open':''} ontoggle="catOpen['${s.k}']=this.open"><summary>${s.t}<span>${inS.length}</span></summary>`+
+  s.subs.map(sb=>{const l=inS.filter(a=>a.p[1]==sb),here=adding&&adding.sec==s.k&&adding.sub==sb;
+   return`<div class="sub"><div class="sh"><h3>${sb} <span>${l.length}</span></h3><button class="lk" onclick="addOpen('${s.k}','${sb}')">+ Añadir</button></div>${here?addForm():''}${l.length?`<div class="grid" style="margin:0 0 4px">${l.map(a=>catItem(a.x)).join('')}</div>`:here?'':'<p class="hint" style="margin:0 0 4px">Aún no hay nada aquí.</p>'}</div>`}).join('')+`</details>`}).join('')}
+function addOpen(sec,sub){adding={sec,sub,img:null};catOpen[sec]=true;R();setTimeout(()=>{const e=document.getElementById('an');if(e)e.focus()},50)}
+function addPhoto(inp){const f=inp.files&&inp.files[0];if(!f)return;const fr=new FileReader();
+ fr.onload=()=>{const im=new Image();im.onload=()=>{const k=Math.min(1,360/Math.max(im.width,im.height)),c=document.createElement('canvas');
+  c.width=Math.round(im.width*k);c.height=Math.round(im.height*k);const g=c.getContext('2d');g.fillStyle='#fff';g.fillRect(0,0,c.width,c.height);g.drawImage(im,0,0,c.width,c.height);
+  adding.img=c.toDataURL('image/jpeg',.72);const p=document.getElementById('ap');if(p){p.src=adding.img;p.hidden=false}};im.src=fr.result};fr.readAsDataURL(f)}
+function addSave(){const e=document.getElementById('an'),n=e?e.value.trim():'';if(!n){if(e)e.focus();return}
+ if(JSON.stringify(items).length>3.6e6){alert('Has llegado al límite de ítems con foto del catálogo.');return}
+ items.unshift({id:'u'+Date.now().toString(36)+Math.random().toString(36).slice(2,5),sec:adding.sec,sub:adding.sub,n,img:adding.img||null});
+ adding=null;svI();R()}
+function delItem(id){if(!confirm('¿Quitar este ítem del catálogo?'))return;items=items.filter(i=>i.id!==id);svI();R()}
+
 /* ---------- Interfaz ---------- */
 const chips=(a,c,f)=>a.map(([k,l])=>`<button class="ch ${k==c?'on':''}" onclick="${f}('${k}')">${l}</button>`).join('');
 const card=(x,slot,sw)=>`<div class="it ${cur&&cur.anchor==x.id?'rs':''}" ${sw?`onclick="swap('${slot}')"`:''}><div class="im"><img src="${x.img}" alt=""></div><b>${x.n}</b><small>${slot?SN[slot]+' · ':''}${ago(x)}</small>${cur&&cur.anchor==x.id?'<span class="tg">Le tocaba salir</span>':''}</div>`;
@@ -235,6 +284,7 @@ function R(){let h='';
  else if(tab=='a'){const used=D.filter(x=>(use[x.id]||[0])[0]>0).length;
   h=`<h1>Mi armario <span>${D.length}</span></h1><p class="hint" style="margin:-8px 0 12px">${used} de ${D.length} prendas estrenadas con "Me lo pongo hoy".</p><div class="row sc">${CS.map(([k,l])=>`<button class="ch ${k==wf?'on':''}" onclick="wf='${k}';R()">${l} ${D.filter(x=>x.c==k).length}</button>`).join('')}</div>
   <div class="grid">${D.filter(x=>x.c==wf).map(x=>card(x,null,0)).join('')}</div>`}
+ else if(tab=='c')h=catalog();
  else h=`<h1>Guardados</h1>`+(favs.length?favs.map((f,i)=>`<div class="fv"><div class="mini">${SL.filter(s=>f[s]&&byId(f[s])).map(s=>`<img src="${byId(f[s]).img}" alt="">`).join('')}</div><button class="sb" onclick="wearFav(${i})">${flash==i?'Anotado ✓':'Me lo pongo'}</button><button class="sb" onclick="del(${i})">Quitar</button></div>`).join(''):`<p class="hint">Aún no has guardado ningún outfit. Genera uno y pulsa Guardar.</p>`);
  $('#app').innerHTML=h;document.querySelectorAll('nav button').forEach(b=>b.classList.toggle('on',b.dataset.t==tab));
  try{const c=document.querySelector('.sc .ch.on');if(c&&c.scrollIntoView)c.scrollIntoView({inline:'center',block:'nearest'})}catch(e){}}
