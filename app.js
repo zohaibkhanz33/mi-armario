@@ -246,11 +246,13 @@ function place(x){const n=x.n,c=x.c;
  return['tops',/Sobrecamisa/.test(n)?'Sobrecamisas':/Plumífero/.test(n)?'Abrigos':'Chaquetas']}
 const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let catOpen={shirts:false},adding=null;
-function catItem(x){const mine=!!x.sec;
- return`<div class="it"><div class="im">${x.img?`<img src="${x.img}" alt="">`:`<span class="ph">${esc((x.n||'?')[0].toUpperCase())}</span>`}</div><b>${esc(x.n)}</b>${mine?`<small><button class="lk" onclick="delItem('${esc(x.id)}')">Quitar</button></small>`:`<small>${ago(x)}</small>`}</div>`}
+function catItem(x){const mine=!!x.sec&&!x.d;
+ const sub=x.d?`<small>${esc(x.d)}</small>`:mine?`<small><button class="lk" onclick="delItem('${esc(x.id)}')">Quitar</button></small>`:`<small>${ago(x)}</small>`;
+ return`<div class="it"><div class="im${x.d?' sq':''}">${x.img?`<img src="${esc(x.img)}" alt="" loading="lazy">`:`<span class="ph">${esc((x.n||'?')[0].toUpperCase())}</span>`}</div><b>${esc(x.n)}</b>${sub}</div>`}
 const addForm=()=>`<div class="fm"><input id="an" type="text" maxlength="60" placeholder="Nombre (p. ej. Casio F-91W)"><label class="sb fl">Añadir foto (opcional)<input type="file" accept="image/*" hidden onchange="addPhoto(this)"></label><img id="ap" class="pv" alt="" hidden><div class="row" style="margin:0"><button class="pb" onclick="addSave()">Guardar</button><button class="sb" onclick="adding=null;R()">Cancelar</button></div></div>`;
 function catalog(){
- const all=[...D.map(x=>({x,p:place(x)})),...items.map(i=>({x:i,p:[i.sec,i.sub]}))];
+ const fixed=typeof EXTRA!='undefined'?EXTRA:[];
+ const all=[...D.map(x=>({x,p:place(x)})),...fixed.map(i=>({x:i,p:[i.sec,i.sub]})),...items.map(i=>({x:i,p:[i.sec,i.sub]}))];
  return`<h1>Catálogo <span>${all.length}</span></h1>`+SEC.map(s=>{const inS=all.filter(a=>a.p[0]==s.k);
   return`<details class="cat" ${catOpen[s.k]?'open':''} ontoggle="catOpen['${s.k}']=this.open"><summary>${s.t}<span>${inS.length}</span></summary>`+
   s.subs.map(sb=>{const l=inS.filter(a=>a.p[1]==sb),here=adding&&adding.sec==s.k&&adding.sub==sb;
